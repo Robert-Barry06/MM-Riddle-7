@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pharaoh Cipher Mystery Game — Random X Challenge</title>
+<script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+<style>
+body { font-family: Arial, sans-serif; background-color: #f3e7d4; text-align:center; }
+h1 { margin-top: 20px; }
+#controls { margin: 20px; }
+input { width: 400px; padding: 5px; }
+button { padding: 5px 10px; margin-left: 10px; }
+#message { margin: 20px; font-weight: bold; font-size: 1.2em; white-space: pre-line; }
+#character { margin: 10px; }
+#codeParts { margin: 20px; font-size: 1.2em; }
+</style>
+</head>
+<body>
+
+<h1>Pharaoh's Cipher Mystery Game</h1>
+
+<div id="puzzleInfo">Puzzle 1 of 10</div>
+
+<div id="controls">
+    <label>Enter your X values (comma-separated, use ? for blocked points): </label>
+    <input type="text" id="userInput" placeholder="e.g., 12,34,?,56,78">
+    <button onclick="submitValues()">Submit</button>
+</div>
+
+<div id="message"></div>
+<div id="character"></div>
+<div id="codeParts">Code so far: </div>
+
+<div id="plot" style="width:90%;height:600px;margin:auto;"></div>
+
+<script>
+const puzzles = [
+    {secretY:[6,17,34,57,86], blocked:[], func:'2x^2 + 3x +1', name:'Scribe', codePart:'C'},
+    {secretY:[4,10,18,28,40], blocked:[], func:'x^2 + 5x -2', name:'Priest', codePart:'H'},
+    {secretY:[6.5,17,34.5,57,86.5], blocked:[], func:'3x^2 + 2.5x +1', name:'Pharaoh', codePart:'E'},
+    {secretY:[9.5,19,35,57.5,85], blocked:[], func:'2.5x^2 + 4x +3', name:'Vizier', codePart:'N'},
+    {secretY:[12.5,20,28.5,40,52.5], blocked:[], func:'x^2 + 6.5x +5', name:'Sun', codePart:'S'},
+    {secretY:[5,16,39,84,165], blocked:[1,3], func:'x^3 +2.5x^2 +1.5x', name:'Guard', codePart:'F'},
+    {secretY:[11.5,29,62.5,118,207.5], blocked:[0,4], func:'x^3 +3x^2 +5.5x +2', name:'Pyramid', codePart:'I'},
+    {secretY:[2,7,12,17,21], blocked:[2,4], func:'5 ln(x+2) +1.5x', name:'Sands', codePart:'L'},
+    {secretY:[2,6.5,18.5,55.5,162.5], blocked:[1,3], func:'2*3^x +0.5x', name:'Sahara', codePart:'E'},
+    {secretY:[9.5,28,62.5,122,220.5], blocked:[0,2,4], func:'x^3 +4.5x^2 +3x +1', name:'Final Pharaoh', codePart:'S'}
+];
+
+let currentPuzzle = 0;
+let codeSoFar = '';
+let interferenceInterval = null;
+
+function generateRandomIncreasingX(length){
+    const xSet = new Set();
+    while(xSet.size < length){
+        xSet.add(Math.floor(Math.random()*99)+1); // integers 1-99
+    }
+    const arr = Array.from(xSet);
+    arr.sort((a,b)=>a-b); // ensure increasing order
+    return arr;
+}
+
+function initPuzzle(index){
+    if(interferenceInterval) { clearInterval(interferenceInterval); interferenceInterval = null; }
+    const puzzle = puzzles[index];
+    document.getElementById('puzzleInfo').innerText = `Puzzle ${index+1} of ${puzzles.length}`;
+    document.getElementById('message').innerText = '';
+    document.getElementById('character').innerHTML = '';
+    document.getElementById('userInput').value = '';
+
+    // Generate random increasing X values (1-99)
+    puzzle.x = generateRandomIncreasingX(puzzle.secretY.length);
+
+    const secretVisible = puzzle.secretY.map((y,i)=> puzzle.blocked.includes(i) ? null : y);
+    const yMin = Math.min(...puzzle.secretY.filter(y => y !== null));
+    const yMax = Math.max(...puzzle.secretY.filter(y => y !== null));
+    const yTicks = [...new Set(secretVisible.filter(v => v !== null))];
+
+    const secretTrace = { 
+        x: puzzle.x, 
+        y: secretVisible, 
+        mode: 'markers+lines+text', 
+        text: secretVisible.map(v => v !== null ? v : ''), 
+        textposition: 'top center', 
+        name: 'Visible Cipher', 
+        hoverinfo: 'none', 
+        marker: { color: 'lightgray', size: 12 }, 
+        line: { color: 'lightgray', dash: 'dot' } 
+    };
+
+    const blockedTrace = { 
+        x: puzzle.x.filter((_,i)=> puzzle.blocked.includes(i)), 
+        y: puzzle.secretY.filter((_,i)=> puzzle.blocked.includes(i)), 
+        mode: 'markers', 
+        name: 'Blocked', 
+        hoverinfo: 'none', 
+        marker: { color: 'black', size: 14, symbol: 'square', opacity: 0 } 
+    };
+
+    const userTrace = { 
+        x: puzzle.x.map(()=> null), 
+        y: puzzle.secretY.map(()=> null), 
+        mode: 'markers+lines', 
+        name: 'Your X Guesses', 
+        hoverinfo: 'none', 
+        marker: { color: 'red', size: 12 }, 
+        line: { color: 'red' } 
+    };
+
+    Plotly.newPlot('plot', [secretTrace, blockedTrace, userTrace], {
+        title: `Puzzle ${index+1}: ${puzzle.func}`,
+        xaxis: { showticklabels: false, title: '', showgrid: false, zeroline: false },
+        yaxis: { title: 'Y', range: [yMin, yMax], tickvals: yTicks },
+        hovermode: false,
+        showlegend: true
+    });
+
+    if(index >= 5 && puzzle.blocked.length > 0){
+        document.getElementById('message').innerText = "Alert! The murderer has hacked the system and is covering some points!";
+        animateBlocks().then(()=> startInterference(puzzle));
+    }
+}
+
+function animateBlocks(){
+    return new Promise(resolve => {
+        const frames = 6; let count = 0;
+        const interval = setInterval(()=>{
+            const opacity = (count % 2 === 0) ? 0.9 : 0.3;
+            Plotly.restyle('plot', { opacity: opacity }, [1]);
+            count++;
+            if(count > frames){ clearInterval(interval); Plotly.restyle('plot', { opacity: 0 }, [1]); resolve(); }
+        }, 150);
+    });
+}
+
+function startInterference(puzzle){
+    const flickerPoints = puzzle.x.map((_,i)=> puzzle.blocked.includes(i) ? null : i).filter(i=> i !== null);
+    let count = 0;
+    document.getElementById('message').innerText = "The murderer is interfering with the visible points!";
+    if(interferenceInterval) clearInterval(interferenceInterval);
+
+    interferenceInterval = setInterval(()=>{
+        const yFlicker = puzzle.secretY.slice();
+        flickerPoints.forEach(i=>{ if(yFlicker[i] !== null) yFlicker[i] += (Math.floor(Math.random()*3) - 1); });
+        Plotly.restyle('plot', { y: [yFlicker] }, [0]);
+        count++;
+        if(count > 12){ clearInterval(interferenceInterval); interferenceInterval = null; Plotly.restyle('plot', { y: [puzzle.secretY.map((y,i)=> puzzle.blocked.includes(i) ? null : y)] }, [0]); document.getElementById('message').innerText = "Points stabilized. Continue!"; }
+    }, 220);
+}
+
+function submitValues(){
+    const input = document.getElementById('userInput').value;
+    const puzzle = puzzles[currentPuzzle];
+    const userX = input.split(',').map(v => { v = v.trim(); if(v === '?' || v.toLowerCase() === 'x' || v === '') return null; const n = Number(v); return Number.isNaN(n) ? null : n; });
+    if(userX.length !== puzzle.x.length){ alert(`Please enter exactly ${puzzle.x.length} values (use ? for blocked points)`); return; }
+
+    Plotly.restyle('plot', { x: [userX] }, [2]);
+
+    let correct = true;
+    for(let i=0;i<puzzle.x.length;i++){ if(puzzle.blocked.includes(i)) continue; const expected = puzzle.x[i]; const provided = userX[i]; if(provided === null || Math.abs(provided - expected) > 0.001) { correct = false; break; } }
+
+    if(correct){
+        codeSoFar += puzzle.codePart;
+        document.getElementById('codeParts').innerText = `Code so far: ${codeSoFar}`;
+        document.getElementById('character').innerHTML = `<img src="https://via.placeholder.com/100x100.png?text=${puzzle.name}" alt="${puzzle.name}">`;
+        document.getElementById('message').innerText = `Well done! You defeated ${puzzle.name} and obtained code part: ${puzzle.codePart}\n\nYou can access these files using the following code: DATASOC67\nGo and use it before moving on to the next challenge.`;
+        currentPuzzle++;
+        if(interferenceInterval) { clearInterval(interferenceInterval); interferenceInterval = null; }
+        if(currentPuzzle < puzzles.length){ setTimeout(()=>{ initPuzzle(currentPuzzle); }, 1500); }
+        else { setTimeout(()=>{ document.getElementById('message').innerText = `Congratulations! All puzzles solved. Final code: ${codeSoFar}\nYou can access the final files using this code.`; document.getElementById('character').innerHTML = ''; Plotly.purge('plot'); }, 1500); }
+    } else { document.getElementById('message').innerText = "Not correct yet. Adjust your X values!"; }
+}
+
+initPuzzle(currentPuzzle);
+</script>
+</body>
+</html>
